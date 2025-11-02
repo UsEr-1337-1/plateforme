@@ -1,0 +1,225 @@
+// Fichier: prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- 1. Tables de Cœur ---
+
+model Utilisateur {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  nom       String
+  prenom    String
+  // !! Important: Ajouter un champ pour le mot de passe
+  mot_de_passe_hash String
+  role      RoleUtilisateur
+  classeId  String?  @map("classe_id")
+  classe    Classe?  @relation(fields: [classeId], references: [id])
+
+  // Relations
+  enseignements   Enseignement[]
+  notes_saisies   Note[]           @relation("SaisieParProf")
+  notes_recues    Note[]           @relation("RecueParEtudiant")
+  absences_saisies Absence[]        @relation("SaisieParProf")
+  absences_recues Absence[]        @relation("RecueParEtudiant")
+  demandes        DemandeDocument[]
+  ressources      RessourceCours[]
+  messages_envoyes Message[]        @relation("EnvoyePar")
+  messages_recus  Message[]        @relation("RecuPar")
+  notifications   Notification[]
+
+  @@map("utilisateur")
+}
+
+model Filiere {
+  id       String   @id @default(uuid())
+  nom      String
+  classes  Classe[]
+  modules  Module[]
+  @@map("filiere")
+}
+
+model Classe {
+  id         String   @id @default(uuid())
+  nom        String
+  filiereId  String   @map("filiere_id")
+  filiere    Filiere  @relation(fields: [filiereId], references: [id])
+  etudiants  Utilisateur[]
+  enseignements Enseignement[]
+  @@map("classe")
+}
+
+model Module {
+  id         String   @id @default(uuid())
+  nom        String
+  filiereId  String   @map("filiere_id")
+  filiere    Filiere  @relation(fields: [filiereId], references: [id])
+  elements   ElementDeModule[]
+  @@map("module")
+}
+
+model ElementDeModule {
+  id            String   @id @default(uuid())
+  nom           String
+  moduleId      String   @map("module_id")
+  module        Module   @relation(fields: [moduleId], references: [id])
+  enseignements Enseignement[]
+  notes         Note[]
+  @@map("element_de_module")
+}
+
+
+// --- 2. Tables Académiques ---
+
+model Enseignement {
+  id            String   @id @default(uuid())
+  professeurId  String   @map("professeur_id")
+  elementId     String   @map("element_id")
+  classeId      String   @map("classe_id")
+  professeur    Utilisateur     @relation(fields: [professeurId], references: [id])
+  element       ElementDeModule @relation(fields: [elementId], references: [id])
+  classe        Classe          @relation(fields: [classeId], references: [id])
+  seances       Seance[]
+  ressources    RessourceCours[]
+  @@map("enseignement")
+}
+
+model Seance {
+  id            String   @id @default(uuid())
+  enseignementId String  @map("enseignement_id")
+  jour          JourSemaine
+  heure_debut   String   // Utiliser String pour TIME est plus simple
+  heure_fin     String
+  salle         String?
+  enseignement  Enseignement @relation(fields: [enseignementId], references: [id])
+  absences      Absence[]
+  @@map("seance")
+}
+
+model Note {
+  id                String   @id @default(uuid())
+  valeur            Float
+  type              TypeNote
+  etudiantId        String   @map("etudiant_id")
+  elementId         String   @map("element_id")
+  saisieParProfId   String   @map("saisie_par_prof_id")
+  etudiant          Utilisateur     @relation("RecueParEtudiant", fields: [etudiantId], references: [id])
+  element           ElementDeModule @relation(fields: [elementId], references: [id])
+  saisieParProf     Utilisateur     @relation("SaisieParProf", fields: [saisieParProfId], references: [id])
+  @@map("note")
+}
+
+model Absence {
+  id                String   @id @default(uuid())
+  etudiantId        String   @map("etudiant_id")
+  seanceId          String   @map("seance_id")
+  date_absence      DateTime @db.Date
+  status            StatusAbsence @default(NON_JUSTIFIEE)
+  justificatif_url  String?
+  saisieParProfId   String   @map("saisie_par_prof_id")
+  etudiant          Utilisateur @relation("RecueParEtudiant", fields: [etudiantId], references: [id])
+  seance            Seance      @relation(fields: [seanceId], references: [id])
+  saisieParProf     Utilisateur @relation("SaisieParProf", fields: [saisieParProfId], references: [id])
+  @@map("absence")
+}
+
+
+// --- 3. Tables Fonctionnelles ---
+
+model DemandeDocument {
+  id                  String   @id @default(uuid())
+  etudiantId          String   @map("etudiant_id")
+  type                TypeDemande
+  status              StatusDemande @default(EN_ATTENTE)
+  traiteeParAdminId   String?       @map("traitee_par_admin_id")
+  generated_pdf_url   String?
+  date_demande        DateTime @default(now())
+  etudiant            Utilisateur @relation(fields: [etudiantId], references: [id])
+  @@map("demande_document")
+}
+
+model RessourceCours {
+  id                  String   @id @default(uuid())
+  nom_fichier         String
+  url_fichier         String
+  enseignementId      String   @map("enseignement_id")
+  uploaderParProfId   String   @map("uploader_par_prof_id")
+  date_upload         DateTime @default(now())
+  enseignement        Enseignement @relation(fields: [enseignementId], references: [id])
+  uploaderParProf     Utilisateur  @relation(fields: [uploaderParProfId], references: [id])
+  @@map("ressource_cours")
+}
+
+model Message {
+  id           String   @id @default(uuid())
+  senderId     String   @map("sender_id")
+  recipientId  String   @map("recipient_id")
+  contenu      String
+  est_lu       Boolean  @default(false)
+  date_envoi   DateTime @default(now())
+  sender       Utilisateur @relation("EnvoyePar", fields: [senderId], references: [id])
+  recipient    Utilisateur @relation("RecuPar", fields: [recipientId], references: [id])
+  @@map("message")
+}
+
+model Notification {
+  id              String   @id @default(uuid())
+  destinataireId  String   @map("destinataire_id")
+  contenu         String
+  lien            String?
+  est_lue         Boolean  @default(false)
+  date_creation   DateTime @default(now())
+  destinataire    Utilisateur @relation(fields: [destinataireId], references: [id])
+  @@map("notification")
+}
+
+
+// --- ENUMs ---
+// (Les types personnalisés)
+
+enum RoleUtilisateur {
+  ETUDIANT
+  PROFESSEUR
+  ADMIN
+}
+
+enum JourSemaine {
+  LUNDI
+  MARDI
+  MERCREDI
+  JEUDI
+  VENDREDI
+  SAMEDI
+  DIMANCHE
+}
+
+enum TypeNote {
+  CONTROLE
+  EXAMEN
+  TP
+  PROJET
+}
+
+enum StatusAbsence {
+  NON_JUSTIFIEE
+  EN_ATTENTE
+  JUSTIFIEE
+}
+
+enum TypeDemande {
+  ATTESTATION_SCOLARITE
+  RELEVE_NOTES
+  ATTESTATION_REUSSITE
+}
+
+enum StatusDemande {
+  EN_ATTENTE
+  ACCEPTEE
+  REJETEE
+}
